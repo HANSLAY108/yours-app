@@ -1,17 +1,31 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
-import { Check, CheckCheck, CornerUpLeft } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Ban,
+  Check,
+  CheckCheck,
+  Copy,
+  CornerUpLeft,
+  Pencil,
+  Trash2,
+} from 'lucide-react';
 import { VoicePlayer } from '@/components/VoicePlayer';
 import type { Message } from '@/types/database';
+
+const QUICK_REACTIONS = ['❤️', '😂', '😮', '😢', '👍', '🙏'] as const;
 
 interface MessageBubbleProps {
   message: Message;
   isMine: boolean;
+  currentUserId?: string;
   repliedMessage?: Message | null;
   repliedSenderName?: string;
   highlighted?: boolean;
   onReply?: (message: Message) => void;
+  onReact?: (message: Message, emoji: string) => void;
+  onEdit?: (message: Message) => void;
+  onDelete?: (message: Message) => void;
   onJumpToMessage?: (messageId: string) => void;
 }
 
@@ -26,7 +40,35 @@ function formatTime(iso: string): string {
   }
 }
 
+const URL_REGEX = /(https?:\/\/[^\s<]+)/g;
+
+function renderTextWithLinks(content: string | null, isMine: boolean): React.ReactNode {
+  if (!content) return null;
+  const parts = content.split(URL_REGEX);
+  if (parts.length === 1) return content;
+
+  return parts.map((part, idx) => {
+    if (part.startsWith('http://') || part.startsWith('https://')) {
+      return (
+        <a
+          key={idx}
+          href={part}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={`underline underline-offset-2 break-all hover:opacity-80 ${
+            isMine ? 'text-white' : 'text-[var(--primary)]'
+          }`}
+        >
+          {part}
+        </a>
+      );
+    }
+    return <React.Fragment key={idx}>{part}</React.Fragment>;
+  });
+}
+
 export function getMessagePreview(message: Message): string {
+  if (message.deleted_at) return 'This message was deleted';
   if (message.type === 'voice') return '🎙️ Voice message';
   if (message.type === 'sticker') return '✨ Sticker';
   return message.content ?? '';
@@ -35,16 +77,36 @@ export function getMessagePreview(message: Message): string {
 export function MessageBubble({
   message,
   isMine,
+  currentUserId,
   repliedMessage,
   repliedSenderName,
   highlighted = false,
   onReply,
+  onReact,
+  onEdit,
+  onDelete,
   onJumpToMessage,
 }: MessageBubbleProps) {
   const time = formatTime(message.created_at);
   const isSeen = Boolean(message.read_at);
+  const isDeleted = Boolean(message.deleted_at);
+  const isEdited = Boolean(message.edited_at) && !isDeleted;
+
   const [menuOpen, setMenuOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
+
+  const groupedReactions = useMemo(() => {
+    const reactions = message.reactions ?? {};
+    const counts = new Map<string, number>();
+    for (const emoji of Object.values(reactions)) {
+      if (!emoji) continue;
+      counts.set(emoji, (counts.get(emoji) ?? 0) + 1);
+    }
+    return Array.from(counts.entries());
+  }, [message.reactions]);
+
+  const myReaction = currentUserId ? message.reactions?.[currentUserId] ?? null : null;
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -66,8 +128,10 @@ export function MessageBubble({
     };
   }, [menuOpen]);
 
+  const hasMenuActions = !isDeleted && Boolean(onReply || onReact || onEdit || onDelete);
+
   const handleMessageClick = (e: React.MouseEvent) => {
-    if (!onReply) return;
+    if (!hasMenuActions) return;
     const target = e.target as HTMLElement;
     if (target.closest('button, a, audio, input')) return;
     setMenuOpen((prev) => !prev);
@@ -79,8 +143,41 @@ export function MessageBubble({
     onReply?.(message);
   };
 
+  const handleTriggerReact = (emoji: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setMenuOpen(false);
+    onReact?.(message, emoji);
+  };
+
+  const handleCopy = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!message.content) return;
+    try {
+      await navigator.clipboard.writeText(message.content);
+      setCopied(true);
+      setTimeout(() => {
+        setCopied(false);
+        setMenuOpen(false);
+      }, 650);
+    } catch {
+      setMenuOpen(false);
+    }
+  };
+
+  const handleTriggerEdit = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setMenuOpen(false);
+    onEdit?.(message);
+  };
+
+  const handleTriggerDelete = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setMenuOpen(false);
+    onDelete?.(message);
+  };
+
   const renderQuotedReply = () => {
-    if (!repliedMessage) return null;
+    if (!repliedMessage || isDeleted) return null;
     const preview = getMessagePreview(repliedMessage);
 
     return (
@@ -132,7 +229,7 @@ export function MessageBubble({
         }`}
       >
         {/* Subtle desktop hover reply button */}
-        {onReply && (
+        {!isDeleted && onReply && (
           <button
             type="button"
             onClick={handleTriggerReply}
@@ -147,10 +244,17 @@ export function MessageBubble({
         <div
           onClick={handleMessageClick}
           className={`relative max-w-[82vw] sm:max-w-[72%] lg:max-w-[60%] ${
-            onReply ? 'cursor-pointer' : ''
+            hasMenuActions ? 'cursor-pointer' : ''
           }`}
         >
-          {message.type === 'sticker' ? (
+          {isDeleted ? (
+            <div
+              className="px-4 py-2 text-[14px] italic flex items-center gap-1.5 rounded-[22px] bg-[var(--surface-container)]/70 border border-[var(--outline)]/70 text-[var(--foreground-muted)]"
+            >
+              <Ban className="w-3.5 h-3.5 shrink-0 opacity-75" />
+              <span>This message was deleted</span>
+            </div>
+          ) : message.type === 'sticker' ? (
             <div className="p-1.5 rounded-3xl bg-[var(--surface-bright)]/70 border border-[var(--outline)]/60 shadow-xs">
               {renderQuotedReply()}
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -182,37 +286,134 @@ export function MessageBubble({
                   isMine={isMine}
                 />
               ) : (
-                <p className="whitespace-pre-wrap">{message.content}</p>
+                <p className="whitespace-pre-wrap">{renderTextWithLinks(message.content, isMine)}</p>
               )}
             </div>
           )}
 
-          {/* Click-to-open action menu */}
-          {menuOpen && onReply && (
+          {/* Reactions pill overlapping bottom edge */}
+          {!isDeleted && groupedReactions.length > 0 && (
+            <div
+              className={`flex items-center gap-1 -mt-2 relative z-10 px-2 py-0.5 rounded-full bg-[var(--surface-bright)] border border-[var(--outline)] shadow-xs w-fit ${
+                isMine ? 'ml-auto mr-2' : 'ml-2'
+              }`}
+            >
+              {groupedReactions.map(([emoji, count]) => (
+                <button
+                  key={emoji}
+                  type="button"
+                  onClick={(e) => handleTriggerReact(emoji, e)}
+                  className="inline-flex items-center gap-0.5 text-xs leading-none cursor-pointer hover:scale-110 transition-transform"
+                  aria-label={`Reaction ${emoji}`}
+                >
+                  <span>{emoji}</span>
+                  {count > 1 && (
+                    <span className="text-[10px] font-semibold text-[var(--foreground-muted)]">
+                      {count}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* Click-to-open WhatsApp-style action & reaction menu */}
+          {menuOpen && hasMenuActions && (
             <div
               role="menu"
-              className={`absolute z-20 mt-1.5 py-1 px-1 rounded-2xl bg-[var(--surface-bright)] border border-[var(--outline)] shadow-lg animate-message-in ${
+              className={`absolute z-30 mt-1.5 w-max max-w-[90vw] rounded-2xl bg-[var(--surface-bright)] border border-[var(--outline)] shadow-lg p-1.5 space-y-1 animate-message-in ${
                 isMine ? 'right-0' : 'left-0'
               }`}
             >
-              <button
-                type="button"
-                role="menuitem"
-                onClick={handleTriggerReply}
-                className="flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-semibold text-[var(--foreground)] hover:bg-[var(--surface-container)] hover:text-[var(--primary)] whitespace-nowrap cursor-pointer transition-colors"
-              >
-                <CornerUpLeft className="w-3.5 h-3.5" />
-                <span>Reply</span>
-              </button>
+              {onReact && (
+                <div className="flex items-center gap-0.5 pb-1 border-b border-[var(--outline)]/70">
+                  {QUICK_REACTIONS.map((emoji) => {
+                    const selected = myReaction === emoji;
+                    return (
+                      <button
+                        key={emoji}
+                        type="button"
+                        onClick={(e) => handleTriggerReact(emoji, e)}
+                        aria-label={`React with ${emoji}`}
+                        className={`w-8 h-8 rounded-full flex items-center justify-center text-base transition-transform hover:scale-125 cursor-pointer ${
+                          selected ? 'bg-[var(--surface-container-high)] ring-1 ring-[var(--primary)]' : 'hover:bg-[var(--surface-container)]'
+                        }`}
+                      >
+                        {emoji}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="flex flex-col">
+                {onReply && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={handleTriggerReply}
+                    className="flex items-center gap-2.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-[var(--foreground)] hover:bg-[var(--surface-container)] hover:text-[var(--primary)] whitespace-nowrap cursor-pointer transition-colors"
+                  >
+                    <CornerUpLeft className="w-3.5 h-3.5" />
+                    <span>Reply</span>
+                  </button>
+                )}
+
+                {message.type === 'text' && message.content && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={(e) => void handleCopy(e)}
+                    className="flex items-center gap-2.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-[var(--foreground)] hover:bg-[var(--surface-container)] hover:text-[var(--primary)] whitespace-nowrap cursor-pointer transition-colors"
+                  >
+                    {copied ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-[var(--primary)]" />
+                        <span className="text-[var(--primary)]">Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Copy</span>
+                      </>
+                    )}
+                  </button>
+                )}
+
+                {isMine && message.type === 'text' && onEdit && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={handleTriggerEdit}
+                    className="flex items-center gap-2.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-[var(--foreground)] hover:bg-[var(--surface-container)] hover:text-[var(--primary)] whitespace-nowrap cursor-pointer transition-colors"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    <span>Edit</span>
+                  </button>
+                )}
+
+                {isMine && onDelete && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={handleTriggerDelete}
+                    className="flex items-center gap-2.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-[var(--error)] hover:bg-[var(--error-container)]/70 whitespace-nowrap cursor-pointer transition-colors"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete</span>
+                  </button>
+                )}
+              </div>
             </div>
           )}
         </div>
       </div>
 
-      {/* Timestamp + Sent/Seen ticks */}
+      {/* Timestamp + Edited + Sent/Seen ticks */}
       <div className="flex items-center gap-1 mt-1 px-1 text-[11px] font-mono-num text-[var(--foreground-muted)]">
+        {isEdited && <span className="italic opacity-80">Edited</span>}
         <span suppressHydrationWarning>{time}</span>
-        {isMine && (
+        {isMine && !isDeleted && (
           <span
             className={`inline-flex items-center gap-0.5 ${
               isSeen ? 'seen-glow font-semibold' : ''

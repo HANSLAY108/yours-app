@@ -21,6 +21,9 @@ export interface Message {
   created_at: string;
   read_at: string | null;
   reply_to_id?: string | null;
+  edited_at?: string | null;
+  deleted_at?: string | null;
+  reactions?: Record<string, string> | null;
 }
 
 export interface StickerPack {

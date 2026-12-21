@@ -2,7 +2,22 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Heart, Loader2, Monitor, Moon, Send, Settings, Smile, Sun, X } from 'lucide-react';
+import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Heart,
+  Loader2,
+  Monitor,
+  Moon,
+  Pencil,
+  Search,
+  Send,
+  Settings,
+  Smile,
+  Sun,
+  X,
+} from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { containsHeartEmoji } from '@/lib/hearts';
 import { playNotificationChime } from '@/lib/sound';
@@ -72,12 +87,22 @@ export function ChatRoom({
   const [partnerTyping, setPartnerTyping] = useState(false);
   const [hearts, setHearts] = useState<HeartBurst[]>([]);
   const [replyingTo, setReplyingTo] = useState<Message | null>(null);
+  const [editingMessage, setEditingMessage] = useState<Message | null>(null);
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
+
+  const [showSearch, setShowSearch] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchMatchIdx, setSearchMatchIdx] = useState(0);
+
+  const [isNearBottom, setIsNearBottom] = useState(true);
+  const [unreadWhileScrolled, setUnreadWhileScrolled] = useState(0);
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const bottomAnchorRef = useRef<HTMLDivElement | null>(null);
   const messageInputRef = useRef<HTMLInputElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const highlightTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isNearBottomRef = useRef(true);
   const presenceChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -101,11 +126,108 @@ export function ChatRoom({
   );
 
   const handleReply = useCallback((message: Message) => {
+    setEditingMessage(null);
     setReplyingTo(message);
     requestAnimationFrame(() => {
       messageInputRef.current?.focus();
     });
   }, []);
+
+  const handleStartEdit = useCallback((message: Message) => {
+    if (message.type !== 'text' || message.deleted_at) return;
+    setReplyingTo(null);
+    setShowPicker(false);
+    setEditingMessage(message);
+    setText(message.content ?? '');
+    requestAnimationFrame(() => {
+      messageInputRef.current?.focus();
+    });
+  }, []);
+
+  const handleCancelEdit = useCallback(() => {
+    setEditingMessage(null);
+    setText('');
+  }, []);
+
+  const handleReact = useCallback(
+    async (message: Message, emoji: string) => {
+      if (message.deleted_at) return;
+      const prevReactions = message.reactions ?? {};
+      const nextReactions: Record<string, string> = { ...prevReactions };
+
+      if (nextReactions[currentUserId] === emoji) {
+        delete nextReactions[currentUserId];
+      } else {
+        nextReactions[currentUserId] = emoji;
+      }
+
+      setMessages((prev) =>
+        prev.map((m) => (m.id === message.id ? { ...m, reactions: nextReactions } : m))
+      );
+
+      const { error } = await supabase
+        .from('messages')
+        .update({ reactions: nextReactions })
+        .eq('id', message.id);
+
+      if (error) {
+        setMessages((prev) =>
+          prev.map((m) => (m.id === message.id ? { ...m, reactions: prevReactions } : m))
+        );
+        const missingColumn =
+          error.message?.includes('reactions') || error.code === 'PGRST204';
+        setSendError(
+          missingColumn
+            ? 'Please run supabase/migrations/003_whatsapp_features.sql in Supabase SQL Editor to enable reactions.'
+            : 'Could not update reaction.'
+        );
+      }
+    },
+    [currentUserId, supabase]
+  );
+
+  const handleDelete = useCallback(
+    async (message: Message) => {
+      if (message.sender_id !== currentUserId || message.deleted_at) return;
+      const deletedAt = new Date().toISOString();
+      const snapshot = message;
+
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === message.id
+            ? { ...m, deleted_at: deletedAt, content: null, reactions: {} }
+            : m
+        )
+      );
+      if (editingMessage?.id === message.id) {
+        setEditingMessage(null);
+        setText('');
+      }
+      if (replyingTo?.id === message.id) {
+        setReplyingTo(null);
+      }
+
+      const { error } = await supabase
+        .from('messages')
+        .update({ deleted_at: deletedAt, content: null, reactions: {} })
+        .eq('id', message.id)
+        .eq('sender_id', currentUserId);
+
+      if (error) {
+        setMessages((prev) =>
+          prev.map((m) => (m.id === message.id ? snapshot : m))
+        );
+        const missingColumn =
+          error.message?.includes('deleted_at') || error.code === 'PGRST204';
+        setSendError(
+          missingColumn
+            ? 'Please run supabase/migrations/003_whatsapp_features.sql in Supabase SQL Editor to enable delete.'
+            : 'Could not delete message.'
+        );
+      }
+    },
+    [currentUserId, editingMessage?.id, replyingTo?.id, supabase]
+  );
 
   const handleJumpToMessage = useCallback((messageId: string) => {
     const el = document.getElementById(`msg-${messageId}`);
@@ -117,6 +239,48 @@ export function ChatRoom({
       setHighlightedMessageId(null);
     }, 1800);
   }, []);
+
+  // In-chat search matches
+  const searchMatches = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return [];
+    return messages.filter(
+      (m) =>
+        !m.deleted_at &&
+        m.type === 'text' &&
+        (m.content ?? '').toLowerCase().includes(q)
+    );
+  }, [messages, searchQuery]);
+
+  const handleToggleSearch = useCallback(() => {
+    setShowSearch((prev) => {
+      const next = !prev;
+      if (next) {
+        requestAnimationFrame(() => searchInputRef.current?.focus());
+      } else {
+        setSearchQuery('');
+        setSearchMatchIdx(0);
+      }
+      return next;
+    });
+  }, []);
+
+  const activeSearchMatchIdx =
+    searchMatches.length === 0
+      ? 0
+      : Math.min(searchMatchIdx, searchMatches.length - 1);
+
+  const handleSearchStep = useCallback(
+    (delta: number) => {
+      if (searchMatches.length === 0) return;
+      const nextIdx =
+        (activeSearchMatchIdx + delta + searchMatches.length) %
+        searchMatches.length;
+      setSearchMatchIdx(nextIdx);
+      handleJumpToMessage(searchMatches[nextIdx].id);
+    },
+    [searchMatches, activeSearchMatchIdx, handleJumpToMessage]
+  );
 
   useEffect(() => {
     return () => {
@@ -135,12 +299,15 @@ export function ChatRoom({
 
   const scrollToBottom = useCallback((behavior: ScrollBehavior = 'smooth') => {
     bottomAnchorRef.current?.scrollIntoView({ behavior, block: 'end' });
+    setUnreadWhileScrolled(0);
+    setIsNearBottom(true);
+    isNearBottomRef.current = true;
   }, []);
 
   // Scroll to bottom on initial mount
   useEffect(() => {
-    scrollToBottom('auto');
-  }, [scrollToBottom]);
+    bottomAnchorRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' });
+  }, []);
 
   // Mark unread partner messages as read when visible
   const markPartnerMessagesRead = useCallback(async () => {
@@ -200,7 +367,11 @@ export function ChatRoom({
           if (incoming.type === 'text' && containsHeartEmoji(incoming.content)) {
             triggerHearts();
           }
-          setTimeout(() => scrollToBottom('smooth'), 40);
+          if (isNearBottomRef.current || incoming.sender_id === currentUserId) {
+            setTimeout(() => scrollToBottom('smooth'), 40);
+          } else {
+            setUnreadWhileScrolled((prev) => prev + 1);
+          }
         }
       )
       .on(
@@ -228,7 +399,7 @@ export function ChatRoom({
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [supabase, scrollToBottom, triggerHearts]);
+  }, [supabase, currentUserId, scrollToBottom, triggerHearts]);
 
   // Realtime Presence for online & typing status
   useEffect(() => {
@@ -318,6 +489,13 @@ export function ChatRoom({
   const handleScroll = () => {
     const el = scrollContainerRef.current;
     if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const nearBottom = distanceFromBottom < 120;
+    isNearBottomRef.current = nearBottom;
+    setIsNearBottom(nearBottom);
+    if (nearBottom) {
+      setUnreadWhileScrolled(0);
+    }
     if (el.scrollTop < 60 && hasMore && !loadingOlder) {
       void loadOlderMessages();
     }
@@ -335,6 +513,50 @@ export function ChatRoom({
     e?.preventDefault();
     const trimmed = text.trim();
     if (!trimmed || sending) return;
+
+    // Save edit mode
+    if (editingMessage) {
+      const target = editingMessage;
+      if (trimmed === (target.content ?? '').trim()) {
+        setEditingMessage(null);
+        setText('');
+        return;
+      }
+
+      const editedAt = new Date().toISOString();
+      setSending(true);
+      setSendError(null);
+      setEditingMessage(null);
+      setText('');
+      setTypingPresence(false);
+
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === target.id ? { ...m, content: trimmed, edited_at: editedAt } : m
+        )
+      );
+
+      const { error } = await supabase
+        .from('messages')
+        .update({ content: trimmed, edited_at: editedAt })
+        .eq('id', target.id)
+        .eq('sender_id', currentUserId);
+
+      setSending(false);
+      if (error) {
+        setMessages((prev) => prev.map((m) => (m.id === target.id ? target : m)));
+        const missingColumn =
+          error.message?.includes('edited_at') || error.code === 'PGRST204';
+        setSendError(
+          missingColumn
+            ? 'Please run supabase/migrations/003_whatsapp_features.sql in Supabase SQL Editor to enable editing.'
+            : 'Message could not be edited.'
+        );
+        setEditingMessage(target);
+        setText(trimmed);
+      }
+      return;
+    }
 
     const replyTarget = replyingTo;
     setSending(true);
@@ -649,14 +871,109 @@ export function ChatRoom({
               </div>
             </div>
 
-            <Link
-              href="/settings"
-              aria-label="Open settings"
-              className="lg:hidden p-2.5 rounded-full text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-container)] transition-colors"
-            >
-              <Settings className="w-5 h-5" />
-            </Link>
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={handleToggleSearch}
+                aria-label={showSearch ? 'Close search' : 'Search messages'}
+                className={`p-2.5 rounded-full transition-colors cursor-pointer ${
+                  showSearch
+                    ? 'bg-[var(--surface-container)] text-[var(--primary)]'
+                    : 'text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-container)]'
+                }`}
+              >
+                <Search className="w-5 h-5" />
+              </button>
+
+              <Link
+                href="/settings"
+                aria-label="Open settings"
+                className="lg:hidden p-2.5 rounded-full text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-container)] transition-colors"
+              >
+                <Settings className="w-5 h-5" />
+              </Link>
+            </div>
           </header>
+
+          {/* In-chat Search Bar */}
+          {showSearch && (
+            <div className="px-4 lg:px-6 py-2 bg-[var(--surface-bright)]/95 border-b border-[var(--outline)]/80 flex items-center gap-2 shrink-0 z-10 animate-message-in">
+              <Search className="w-4 h-4 text-[var(--foreground-muted)] shrink-0" />
+              <input
+                ref={searchInputRef}
+                type="text"
+                value={searchQuery}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setSearchQuery(val);
+                  const q = val.trim().toLowerCase();
+                  if (q) {
+                    const matches = messages.filter(
+                      (m) =>
+                        !m.deleted_at &&
+                        m.type === 'text' &&
+                        (m.content ?? '').toLowerCase().includes(q)
+                    );
+                    if (matches.length > 0) {
+                      const lastIdx = matches.length - 1;
+                      setSearchMatchIdx(lastIdx);
+                      handleJumpToMessage(matches[lastIdx].id);
+                    } else {
+                      setSearchMatchIdx(0);
+                    }
+                  } else {
+                    setSearchMatchIdx(0);
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleSearchStep(e.shiftKey ? 1 : -1);
+                  } else if (e.key === 'Escape') {
+                    handleToggleSearch();
+                  }
+                }}
+                placeholder="Search messages..."
+                aria-label="Search messages"
+                className="flex-1 min-w-0 bg-transparent text-sm text-[var(--foreground)] placeholder:text-[var(--foreground-muted)]/70 focus:outline-none"
+              />
+              {searchQuery.trim() && (
+                <span className="text-[11px] font-mono-num text-[var(--foreground-muted)] whitespace-nowrap">
+                  {searchMatches.length === 0
+                    ? '0 results'
+                    : `${activeSearchMatchIdx + 1}/${searchMatches.length}`}
+                </span>
+              )}
+              {searchMatches.length > 1 && (
+                <div className="flex items-center gap-0.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleSearchStep(-1)}
+                    aria-label="Previous match"
+                    className="p-1 rounded-full text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-container)] cursor-pointer"
+                  >
+                    <ChevronUp className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSearchStep(1)}
+                    aria-label="Next match"
+                    className="p-1 rounded-full text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-container)] cursor-pointer"
+                  >
+                    <ChevronDown className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={handleToggleSearch}
+                aria-label="Close search"
+                className="p-1 rounded-full text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-container)] cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
 
           {/* Message List */}
           <main
@@ -713,6 +1030,7 @@ export function ChatRoom({
                     <MessageBubble
                       message={msg}
                       isMine={msg.sender_id === currentUserId}
+                      currentUserId={currentUserId}
                       repliedMessage={msg.reply_to_id ? messagesById.get(msg.reply_to_id) ?? null : null}
                       repliedSenderName={
                         msg.reply_to_id && messagesById.get(msg.reply_to_id)
@@ -721,6 +1039,9 @@ export function ChatRoom({
                       }
                       highlighted={highlightedMessageId === msg.id}
                       onReply={handleReply}
+                      onReact={(m, emoji) => void handleReact(m, emoji)}
+                      onEdit={handleStartEdit}
+                      onDelete={(m) => void handleDelete(m)}
                       onJumpToMessage={handleJumpToMessage}
                     />
                   </React.Fragment>
@@ -730,6 +1051,23 @@ export function ChatRoom({
 
             <div ref={bottomAnchorRef} />
           </main>
+
+          {/* Scroll to bottom floating button */}
+          {!isNearBottom && (
+            <button
+              type="button"
+              onClick={() => scrollToBottom('smooth')}
+              aria-label="Scroll to latest messages"
+              className="absolute right-4 lg:right-6 bottom-20 z-20 w-10 h-10 rounded-full bg-[var(--surface-bright)] border border-[var(--outline)] shadow-md flex items-center justify-center text-[var(--foreground)] hover:text-[var(--primary)] hover:bg-[var(--surface-container)] transition-all cursor-pointer animate-message-in"
+            >
+              <ChevronDown className="w-5 h-5" />
+              {unreadWhileScrolled > 0 && (
+                <span className="absolute -top-1.5 -right-1.5 min-w-[20px] h-5 px-1 rounded-full bg-[var(--primary)] text-white text-[11px] font-bold flex items-center justify-center shadow-xs">
+                  {unreadWhileScrolled}
+                </span>
+              )}
+            </button>
+          )}
 
           {/* Error banner */}
           {sendError && (
@@ -760,7 +1098,29 @@ export function ChatRoom({
 
           {/* Bottom Input Bar */}
           <footer className="px-3 lg:px-5 py-2.5 pb-[max(0.65rem,env(safe-area-inset-bottom))] bg-[var(--surface-bright)]/90 backdrop-blur-md border-t border-[var(--outline)]/80 shrink-0">
-            {replyingTo && (
+            {editingMessage && (
+              <div className="mb-2 flex items-center gap-2 pl-3 pr-2 py-2 rounded-2xl bg-[var(--surface)] border border-[var(--outline)] border-l-4 border-l-[var(--secondary)] animate-message-in">
+                <Pencil className="w-3.5 h-3.5 text-[var(--secondary)] shrink-0" />
+                <div className="min-w-0 flex-1">
+                  <p className="text-[11px] font-semibold text-[var(--secondary)] truncate">
+                    Editing message
+                  </p>
+                  <p className="text-xs text-[var(--foreground-muted)] truncate">
+                    {editingMessage.content}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleCancelEdit}
+                  aria-label="Cancel editing"
+                  className="p-1.5 rounded-full text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-container)] transition-colors cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
+            {replyingTo && !editingMessage && (
               <div className="mb-2 flex items-center gap-2 pl-3 pr-2 py-2 rounded-2xl bg-[var(--surface)] border border-[var(--outline)] border-l-4 border-l-[var(--primary)] animate-message-in">
                 <div className="min-w-0 flex-1">
                   <p className="text-[11px] font-semibold text-[var(--primary)] truncate">
@@ -810,7 +1170,20 @@ export function ChatRoom({
                 }`}
               />
 
-              {text.trim().length > 0 && !isRecordingVoice ? (
+              {editingMessage ? (
+                <button
+                  type="submit"
+                  disabled={sending || !text.trim()}
+                  aria-label="Save edited message"
+                  className="w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0 transition-transform active:scale-95 disabled:opacity-50 cursor-pointer"
+                  style={{
+                    background: 'linear-gradient(135deg, var(--primary), var(--primary-container))',
+                    boxShadow: '0 6px 16px -4px var(--rose-glow)',
+                  }}
+                >
+                  <Check className="w-5 h-5" />
+                </button>
+              ) : text.trim().length > 0 && !isRecordingVoice ? (
                 <button
                   type="submit"
                   disabled={sending}
