@@ -14,8 +14,15 @@ import {
   Moon,
   Smile,
   Sun,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import {
+  isNotificationSoundEnabled,
+  playNotificationChime,
+  setNotificationSoundEnabled,
+} from '@/lib/sound';
 import { useTheme } from '@/components/ThemeProvider';
 import type { Profile, ThemeMode, WallpaperPreset } from '@/types/database';
 
@@ -79,9 +86,11 @@ export function SettingsClient({
   const [pushEnabled, setPushEnabled] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
   const [pushStatus, setPushStatus] = useState<string | null>(null);
+  const [soundEnabled, setSoundEnabled] = useState(true);
   const [loggingOut, setLoggingOut] = useState(false);
 
   useEffect(() => {
+    setSoundEnabled(isNotificationSoundEnabled());
     if (initialProfile?.theme) setTheme(initialProfile.theme);
     if (initialProfile?.wallpaper) setWallpaper(initialProfile.wallpaper);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -469,6 +478,57 @@ export function SettingsClient({
           {pushStatus && (
             <p className="text-xs text-[var(--foreground-muted)] pt-1">{pushStatus}</p>
           )}
+
+          <div className="border-t border-[var(--outline)]/70 pt-2.5 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-full bg-[var(--surface-container)] flex items-center justify-center shrink-0">
+                {soundEnabled ? (
+                  <Volume2 className="w-4 h-4 text-[var(--primary)]" />
+                ) : (
+                  <VolumeX className="w-4 h-4 text-[var(--foreground-muted)]" />
+                )}
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-[var(--foreground)]">
+                  Message sound
+                </p>
+                <p className="text-xs text-[var(--foreground-muted)]">
+                  Gentle chime when a new message arrives
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => playNotificationChime(true)}
+                className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-[var(--surface-container)] text-[var(--primary)] hover:bg-[var(--surface-container-high)] transition-colors cursor-pointer"
+              >
+                Preview
+              </button>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={soundEnabled}
+                aria-label="Toggle message sound"
+                onClick={() => {
+                  const next = !soundEnabled;
+                  setSoundEnabled(next);
+                  setNotificationSoundEnabled(next);
+                  if (next) playNotificationChime(true);
+                }}
+                className={`w-12 h-7 rounded-full p-1 transition-colors cursor-pointer shrink-0 ${
+                  soundEnabled ? 'bg-[var(--primary)]' : 'bg-[var(--outline-strong)]/40'
+                }`}
+              >
+                <span
+                  className={`block w-5 h-5 rounded-full bg-white shadow-xs transition-transform ${
+                    soundEnabled ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+          </div>
         </section>
 
         {/* Logout */}

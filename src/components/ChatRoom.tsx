@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Heart, Loader2, Monitor, Moon, Send, Settings, Smile, Sun, X } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { containsHeartEmoji } from '@/lib/hearts';
+import { playNotificationChime } from '@/lib/sound';
 import { useTheme } from '@/components/ThemeProvider';
 import { createHeartBurst, FloatingHearts, type HeartBurst } from '@/components/FloatingHearts';
 import { getMessagePreview, MessageBubble } from '@/components/MessageBubble';
@@ -193,6 +194,9 @@ export function ChatRoom({
             if (prev.some((m) => m.id === incoming.id)) return prev;
             return [...prev, incoming];
           });
+          if (incoming.sender_id !== currentUserId) {
+            playNotificationChime();
+          }
           if (incoming.type === 'text' && containsHeartEmoji(incoming.content)) {
             triggerHearts();
           }
