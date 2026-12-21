@@ -33,6 +33,7 @@ export function VoicePlayer({ mediaUrl, durationSeconds, isMine }: VoicePlayerPr
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(durationSeconds ?? 0);
   const [speedIndex, setSpeedIndex] = useState(0);
+  const [playError, setPlayError] = useState(false);
 
   const speed = SPEEDS[speedIndex];
 
@@ -72,11 +73,15 @@ export function VoicePlayer({ mediaUrl, durationSeconds, isMine }: VoicePlayerPr
       return;
     }
 
+    setPlayError(false);
     setLoading(true);
     const url = await resolveAudioUrl();
     setLoading(false);
 
-    if (!url) return;
+    if (!url) {
+      setPlayError(true);
+      return;
+    }
 
     if (audio.src !== url) {
       audio.src = url;
@@ -88,6 +93,7 @@ export function VoicePlayer({ mediaUrl, durationSeconds, isMine }: VoicePlayerPr
       setIsPlaying(true);
     } catch {
       setIsPlaying(false);
+      setPlayError(true);
     }
   };
 
@@ -108,6 +114,7 @@ export function VoicePlayer({ mediaUrl, durationSeconds, isMine }: VoicePlayerPr
       <audio
         ref={audioRef}
         preload="none"
+        playsInline
         onLoadedMetadata={(e) => {
           const d = e.currentTarget.duration;
           if (d && Number.isFinite(d)) setDuration(d);
@@ -176,9 +183,11 @@ export function VoicePlayer({ mediaUrl, durationSeconds, isMine }: VoicePlayerPr
 
         <div className="flex items-center justify-between text-[11px] font-mono-num">
           <span className={isMine ? 'text-white/85' : 'text-[var(--foreground-muted)]'}>
-            {isPlaying || currentTime > 0
-              ? formatDuration(currentTime)
-              : formatDuration(duration)}
+            {playError
+              ? "Couldn't play"
+              : isPlaying || currentTime > 0
+                ? formatDuration(currentTime)
+                : formatDuration(duration)}
           </span>
           <button
             type="button"

@@ -87,8 +87,17 @@ export function VoiceRecorder({
     setError(null);
     cancelledRef.current = false;
 
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setError('Voice recording requires HTTPS and a supported browser.');
+      return;
+    }
+
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (cancelledRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       streamRef.current = stream;
 
       const { mimeType, extension } = pickSupportedAudioFormat();
@@ -184,8 +193,14 @@ export function VoiceRecorder({
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
-      // If held longer than 350ms, release sends immediately; quick tap stays in tap-to-record mode
-      if (Date.now() - downAt > 350 && !cancelledRef.current) {
+      // Only auto-send on release if recording actually started and was held > 350ms
+      const recorder = mediaRecorderRef.current;
+      if (
+        recorder &&
+        recorder.state === 'recording' &&
+        Date.now() - downAt > 350 &&
+        !cancelledRef.current
+      ) {
         stopAndSend();
       }
     };
@@ -251,7 +266,7 @@ export function VoiceRecorder({
         disabled={disabled}
         aria-label="Hold or tap to record voice message"
         title="Hold or tap to record"
-        className="w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0 transition-transform active:scale-95 disabled:opacity-50 cursor-pointer"
+        className="w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0 transition-transform active:scale-95 disabled:opacity-50 cursor-pointer touch-none select-none"
         style={{
           background: 'linear-gradient(135deg, var(--primary), var(--primary-container))',
           boxShadow: '0 6px 16px -4px var(--rose-glow)',

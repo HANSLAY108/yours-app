@@ -427,17 +427,18 @@ export function ChatRoom({
     setSendError(null);
     setReplyingTo(null);
 
+    const cleanMimeType = voice.mimeType.split(';')[0].trim() || 'audio/webm';
     const filePath = `${currentUserId}/${Date.now()}.${voice.extension}`;
     const { error: uploadError } = await supabase.storage
       .from('voice')
       .upload(filePath, voice.blob, {
-        contentType: voice.mimeType,
+        contentType: cleanMimeType,
         upsert: false,
       });
 
     if (uploadError) {
       setSending(false);
-      setSendError('Voice note upload failed.');
+      setSendError(`Voice note upload failed: ${uploadError.message}`);
       if (replyTarget) setReplyingTo(replyTarget);
       return;
     }
@@ -780,60 +781,58 @@ export function ChatRoom({
               </div>
             )}
 
-            {isRecordingVoice ? (
-              <VoiceRecorder
-                onSend={(voice) => void sendVoiceMessage(voice)}
-                onRecordingChange={setIsRecordingVoice}
-                disabled={sending}
-              />
-            ) : (
-              <form onSubmit={sendTextMessage} className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowPicker((prev) => !prev)}
-                  aria-label={showPicker ? 'Close emoji and sticker panel' : 'Open emoji and sticker panel'}
-                  className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
-                    showPicker
+            <form onSubmit={sendTextMessage} className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowPicker((prev) => !prev)}
+                aria-label={showPicker ? 'Close emoji and sticker panel' : 'Open emoji and sticker panel'}
+                className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
+                  isRecordingVoice
+                    ? 'hidden'
+                    : showPicker
                       ? 'bg-[var(--surface-container)] text-[var(--primary)]'
                       : 'text-[var(--foreground-muted)] hover:bg-[var(--surface-container)]/60'
-                  }`}
+                }`}
+              >
+                <Smile className="w-5 h-5" />
+              </button>
+
+              <input
+                ref={messageInputRef}
+                type="text"
+                value={text}
+                onChange={(e) => handleTextChange(e.target.value)}
+                onFocus={() => setShowPicker(false)}
+                placeholder="Write something sweet..."
+                aria-label="Message input"
+                className={`flex-1 min-w-0 px-4 py-2.5 rounded-full text-[15px] bg-[var(--surface)] border border-[var(--outline)] text-[var(--foreground)] placeholder:text-[var(--foreground-muted)]/70 focus:outline-none focus:border-[var(--primary)] transition-colors ${
+                  isRecordingVoice ? 'hidden' : ''
+                }`}
+              />
+
+              {text.trim().length > 0 && !isRecordingVoice ? (
+                <button
+                  type="submit"
+                  disabled={sending}
+                  aria-label="Send message"
+                  className="w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0 transition-transform active:scale-95 disabled:opacity-50 cursor-pointer"
+                  style={{
+                    background: 'linear-gradient(135deg, var(--primary), var(--primary-container))',
+                    boxShadow: '0 6px 16px -4px var(--rose-glow)',
+                  }}
                 >
-                  <Smile className="w-5 h-5" />
+                  <Send className="w-4 h-4" />
                 </button>
-
-                <input
-                  ref={messageInputRef}
-                  type="text"
-                  value={text}
-                  onChange={(e) => handleTextChange(e.target.value)}
-                  onFocus={() => setShowPicker(false)}
-                  placeholder="Write something sweet..."
-                  aria-label="Message input"
-                  className="flex-1 min-w-0 px-4 py-2.5 rounded-full text-[15px] bg-[var(--surface)] border border-[var(--outline)] text-[var(--foreground)] placeholder:text-[var(--foreground-muted)]/70 focus:outline-none focus:border-[var(--primary)] transition-colors"
-                />
-
-                {text.trim().length > 0 ? (
-                  <button
-                    type="submit"
-                    disabled={sending}
-                    aria-label="Send message"
-                    className="w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0 transition-transform active:scale-95 disabled:opacity-50 cursor-pointer"
-                    style={{
-                      background: 'linear-gradient(135deg, var(--primary), var(--primary-container))',
-                      boxShadow: '0 6px 16px -4px var(--rose-glow)',
-                    }}
-                  >
-                    <Send className="w-4 h-4" />
-                  </button>
-                ) : (
+              ) : (
+                <div className={isRecordingVoice ? 'flex-1 min-w-0' : 'shrink-0'}>
                   <VoiceRecorder
                     onSend={(voice) => void sendVoiceMessage(voice)}
                     onRecordingChange={setIsRecordingVoice}
                     disabled={sending}
                   />
-                )}
-              </form>
-            )}
+                </div>
+              )}
+            </form>
           </footer>
         </div>
       </div>
