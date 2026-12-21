@@ -1,0 +1,204 @@
+@import "tailwindcss";
+
+:root {
+  /* Light theme — Blush pink & cream */
+  --primary: #A23353;
+  --primary-container: #C24D6E;
+  --on-primary: #FFFFFF;
+  --secondary: #6F5389;
+  --secondary-container: #EFE4FA;
+  --tertiary: #1E6F43;
+  --tertiary-container: #D3F4DF;
+
+  --background: #FFF6F7;
+  --surface: #FFF6F7;
+  --surface-bright: #FFFDF9;
+  --surface-container: #FCE7EA;
+  --surface-container-high: #F8DADF;
+
+  --foreground: #382B30;
+  --foreground-muted: #7B636B;
+  --outline: #E8CED3;
+  --outline-strong: #8C7076;
+
+  --bubble-mine: #A23353;
+  --bubble-mine-end: #C24D6E;
+  --bubble-mine-text: #FFFFFF;
+  --bubble-theirs: #FFFDF8;
+  --bubble-theirs-alt: #EFE4FA;
+  --bubble-theirs-text: #382B30;
+
+  --error: #BA1A1A;
+  --error-container: #FFDAD6;
+  --rose-glow: rgba(194, 77, 110, 0.28);
+  --shadow-soft: 0 6px 22px -6px rgba(162, 51, 83, 0.12), 0 2px 8px -2px rgba(56, 43, 48, 0.06);
+
+  /* Wallpaper tokens (default: blush) */
+  --chat-bg: radial-gradient(circle at 15% 15%, #FCE7EA 0%, #FFF6F7 48%, #FFFDF8 100%);
+}
+
+html.dark {
+  /* Dark theme — Deep plum & midnight blue with glowing rose accents */
+  --primary: #F27D9D;
+  --primary-container: #C24D6E;
+  --on-primary: #2B0D18;
+  --secondary: #C5A8E0;
+  --secondary-container: #2D2340;
+  --tertiary: #7BE0A8;
+  --tertiary-container: #153827;
+
+  --background: #141224;
+  --surface: #1A162B;
+  --surface-bright: #241E38;
+  --surface-container: #251C34;
+  --surface-container-high: #312442;
+
+  --foreground: #F8EEF2;
+  --foreground-muted: #B8A4B0;
+  --outline: #3B2E4C;
+  --outline-strong: #6E587E;
+
+  --bubble-mine: #C24D6E;
+  --bubble-mine-end: #A23353;
+  --bubble-mine-text: #FFF8FA;
+  --bubble-theirs: #251F3A;
+  --bubble-theirs-alt: #2E2444;
+  --bubble-theirs-text: #F5EAF0;
+
+  --error: #FFB4AB;
+  --error-container: #690005;
+  --rose-glow: rgba(242, 125, 157, 0.38);
+  --shadow-soft: 0 8px 26px -6px rgba(0, 0, 0, 0.45), 0 0 18px -6px rgba(242, 125, 157, 0.14);
+
+  --chat-bg: radial-gradient(circle at 20% 10%, #2A1B38 0%, #171429 52%, #101326 100%);
+}
+
+/* Wallpaper presets */
+[data-wallpaper="blush"] {
+  --chat-bg: radial-gradient(circle at 15% 15%, #FCE7EA 0%, #FFF6F7 50%, #FFFDF8 100%);
+}
+html.dark [data-wallpaper="blush"] {
+  --chat-bg: radial-gradient(circle at 20% 10%, #341B2D 0%, #1D1528 55%, #141224 100%);
+}
+
+[data-wallpaper="cream"] {
+  --chat-bg: radial-gradient(circle at 80% 15%, #FFF5E8 0%, #FFFDF8 55%, #FAF3EE 100%);
+}
+html.dark [data-wallpaper="cream"] {
+  --chat-bg: radial-gradient(circle at 80% 15%, #262033 0%, #1B1829 55%, #141220 100%);
+}
+
+[data-wallpaper="lavender"] {
+  --chat-bg: radial-gradient(circle at 25% 20%, #EFE4FA 0%, #F8F3FC 55%, #FFF8FB 100%);
+}
+html.dark [data-wallpaper="lavender"] {
+  --chat-bg: radial-gradient(circle at 25% 20%, #2C2147 0%, #1B1633 55%, #121226 100%);
+}
+
+[data-wallpaper="plum"] {
+  --chat-bg: radial-gradient(circle at 50% 15%, #F2DCE4 0%, #E7D2E0 55%, #F9EFF4 100%);
+}
+html.dark [data-wallpaper="plum"] {
+  --chat-bg: radial-gradient(circle at 25% 15%, #331B36 0%, #1D1229 55%, #111328 100%);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-primary: var(--primary);
+  --color-primary-container: var(--primary-container);
+  --color-secondary: var(--secondary);
+  --color-secondary-container: var(--secondary-container);
+  --color-surface: var(--surface);
+  --color-surface-container: var(--surface-container);
+  --color-outline: var(--outline);
+  --font-sans: var(--font-nunito), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-caveat), cursive;
+  --font-mono: var(--font-source-code-pro), ui-monospace, monospace;
+}
+
+* {
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-nunito), ui-sans-serif, system-ui, sans-serif;
+  overscroll-behavior-y: contain;
+}
+
+.font-display {
+  font-family: var(--font-caveat), cursive;
+}
+
+.font-mono-num {
+  font-family: var(--font-source-code-pro), ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Soft fade-in for new messages */
+@keyframes messageFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-message-in {
+  animation: messageFadeIn 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Gentle glow on seen indicator */
+@keyframes seenGlow {
+  0%, 100% {
+    text-shadow: 0 0 6px var(--rose-glow);
+  }
+  50% {
+    text-shadow: 0 0 12px var(--rose-glow);
+  }
+}
+
+.seen-glow {
+  color: var(--primary);
+  animation: seenGlow 2.8s ease-in-out infinite;
+}
+
+/* Floating hearts animation */
+@keyframes floatHeart {
+  0% {
+    opacity: 0;
+    transform: translateY(0) translateX(0) scale(0.6) rotate(0deg);
+  }
+  15% {
+    opacity: 0.95;
+  }
+  80% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-78vh) translateX(var(--drift, 24px)) scale(1.25) rotate(var(--spin, 14deg));
+  }
+}
+
+.animate-float-heart {
+  animation: floatHeart var(--dur, 2.6s) cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards;
+}
+
+/* Custom subtle scrollbars */
+.scrollbar-soft::-webkit-scrollbar {
+  width: 5px;
+}
+.scrollbar-soft::-webkit-scrollbar-track {
+  background: transparent;
+}
+.scrollbar-soft::-webkit-scrollbar-thumb {
+  background: var(--outline);
+  border-radius: 9999px;
+}
